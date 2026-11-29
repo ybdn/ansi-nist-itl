@@ -27,6 +27,8 @@ use crate::{FS, GS};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ParseOptions {
     tolerant: bool,
+    max_input: Option<usize>,
+    max_elements: Option<usize>,
 }
 
 impl ParseOptions {
@@ -39,7 +41,45 @@ impl ParseOptions {
     /// assert_eq!(ParseOptions::strict(), ParseOptions::default());
     /// ```
     pub fn strict() -> Self {
-        ParseOptions { tolerant: false }
+        ParseOptions::default()
+    }
+
+    /// Refuses an input of more than `bytes` bytes with
+    /// [`ErrorKind::LimitExceeded`](crate::ErrorKind::LimitExceeded), in both
+    /// modes. No limit by default.
+    ///
+    /// ```
+    /// use ansi_nist_itl::{ErrorKind, Message, ParseOptions};
+    ///
+    /// let bytes = Message::new().to_bytes()?;
+    /// let options = ParseOptions::tolerant().with_max_input(bytes.len() - 1);
+    /// let err = Message::parse_with(&bytes, options).unwrap_err();
+    /// assert_eq!(err.kind(), &ErrorKind::LimitExceeded);
+    /// # Ok::<(), ansi_nist_itl::Error>(())
+    /// ```
+    #[must_use]
+    pub fn with_max_input(mut self, bytes: usize) -> Self {
+        self.max_input = Some(bytes);
+        self
+    }
+
+    /// Stops with [`ErrorKind::LimitExceeded`](crate::ErrorKind::LimitExceeded),
+    /// in both modes, once the tagged records hold more than `n` fields,
+    /// subfields and items together. No limit by default.
+    ///
+    /// ```
+    /// use ansi_nist_itl::{ErrorKind, Message, ParseOptions};
+    ///
+    /// let bytes = Message::new().to_bytes()?;
+    /// let options = ParseOptions::strict().with_max_elements(0);
+    /// let err = Message::parse_with(&bytes, options).unwrap_err();
+    /// assert_eq!(err.kind(), &ErrorKind::LimitExceeded);
+    /// # Ok::<(), ansi_nist_itl::Error>(())
+    /// ```
+    #[must_use]
+    pub fn with_max_elements(mut self, n: usize) -> Self {
+        self.max_elements = Some(n);
+        self
     }
 
     /// Reads as much as possible (LIB-13): the parsing always succeeds, and
@@ -65,7 +105,10 @@ impl ParseOptions {
     /// # Ok::<(), ansi_nist_itl::Error>(())
     /// ```
     pub fn tolerant() -> Self {
-        ParseOptions { tolerant: true }
+        ParseOptions {
+            tolerant: true,
+            ..ParseOptions::default()
+        }
     }
 }
 
@@ -133,7 +176,7 @@ impl Message {
     /// # Ok::<(), ansi_nist_itl::Error>(())
     /// ```
     pub fn parse_shared(buffer: impl Into<Bytes>) -> Result<Message> {
-        Parser::run(buffer.into(), false).map(|parsed| parsed.message)
+        Parser::run(buffer.into(), ParseOptions::strict()).map(|parsed| parsed.message)
     }
 
     /// [`Message::parse`], also returning the warnings
@@ -150,7 +193,8 @@ impl Message {
     /// # Ok::<(), ansi_nist_itl::Error>(())
     /// ```
     pub fn parse_with_warnings(buffer: &[u8]) -> Result<(Message, Vec<Warning>)> {
-        Parser::run(Bytes::from(buffer), false).map(|parsed| (parsed.message, parsed.warnings))
+        Parser::run(Bytes::from(buffer), ParseOptions::strict())
+            .map(|parsed| (parsed.message, parsed.warnings))
     }
 
     /// [`Message::parse`] with options: strict (the default) or tolerant,
@@ -171,7 +215,7 @@ impl Message {
     /// # Ok::<(), ansi_nist_itl::Error>(())
     /// ```
     pub fn parse_with(buffer: &[u8], options: ParseOptions) -> Result<Parsed> {
-        Parser::run(Bytes::from(buffer), options.tolerant)
+        Parser::run(Bytes::from(buffer), options)
     }
 }
 
@@ -226,9 +270,21 @@ fn digits_text(b: &[u8]) -> String {
 struct Notes {
     tolerant: bool,
     diagnostics: Vec<Diagnostic>,
+    /// Fields, subfields and items seen so far, and their limit.
+    elements: usize,
+    max_elements: Option<usize>,
 }
 
 impl Notes {
+    /// Counts one more field, subfield or item.
+    fn count(&mut self) -> Result<()> {
+        self.elements += 1;
+        match self.max_elements {
+            Some(max) if self.elements > max => Err(Error::limit_exceeded("elements", max)),
+            _ => Ok(()),
+        }
+    }
+
     /// The error `e` stops a strict parsing; a tolerant one notes it and
     /// goes on.
     fn recover(&mut self, code: DiagnosticCode, severity: Severity, e: Error) -> Result<()> {
@@ -327,6 +383,7 @@ impl RecordVisitor for TextParser<'_> {
     }
 
     fn push_field(&mut self, label: &str, value: Option<&[u8]>) -> Result<()> {
+        self.notes.count()?;
         let record_type = self.record.record_type();
         let Some((record, tag)) = match_tag_begin(label) else {
             let e = Error::illegal_tag_name(label).with_position(self.position(None));
@@ -413,6 +470,7 @@ impl RecordVisitor for TextParser<'_> {
     }
 
     fn push_subfield(&mut self, value: Option<&[u8]>) -> Result<()> {
+        self.notes.count()?;
         let subfield = match value.filter(|v| !v.is_empty()) {
             Some(value) => SubField::new(decode_latin1(value), "SI")?,
             None => {
@@ -427,6 +485,7 @@ impl RecordVisitor for TextParser<'_> {
     }
 
     fn push_value(&mut self, value: &[u8]) -> Result<()> {
+        self.notes.count()?;
         self.values.push(Item::from(decode_latin1(value)));
         Ok(())
     }
@@ -477,14 +536,19 @@ struct Parser {
 }
 
 impl Parser {
-    fn run(buffer: Bytes, tolerant: bool) -> Result<Parsed> {
+    fn run(buffer: Bytes, options: ParseOptions) -> Result<Parsed> {
+        let tolerant = options.tolerant;
+        if let Some(max) = options.max_input.filter(|&max| buffer.len() > max) {
+            return Err(Error::limit_exceeded("input bytes", max));
+        }
         let mut parser = Parser {
             buffer,
             records: Vec::new(),
             warnings: Vec::new(),
             notes: Notes {
                 tolerant,
-                diagnostics: Vec::new(),
+                max_elements: options.max_elements,
+                ..Notes::default()
             },
             trailing: Bytes::new(),
             last_tagged: None,
@@ -499,7 +563,7 @@ impl Parser {
             .records
             .push(Record::Ascii(AsciiRecord::with(1, false, true)?));
         if let Err(e) = parser.parse() {
-            if !tolerant {
+            if !tolerant || e.kind() == &ErrorKind::LimitExceeded {
                 return Err(e);
             }
             // Not expected: every error has a recovery. Keep what was read.

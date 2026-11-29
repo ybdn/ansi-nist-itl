@@ -201,3 +201,18 @@ fn exact_rewrite_of_a_changed_record_is_linear() {
         msg.to_bytes_exact().unwrap();
     });
 }
+
+/// Limits refuse a file made of separators, in both modes, before it is built.
+#[test]
+fn limits_refuse_a_bomb() {
+    use ansi_nist_itl::ErrorKind;
+    let mut bomb = b"1.001:0\x1d1.002:".to_vec();
+    bomb.extend(std::iter::repeat_n(0x1e, 10_000));
+    bomb.push(0x1c);
+    for base in [ParseOptions::strict(), ParseOptions::tolerant()] {
+        let e = Message::parse_with(&bomb, base.with_max_elements(1_000)).unwrap_err();
+        assert_eq!(e.kind(), &ErrorKind::LimitExceeded);
+        let e = Message::parse_with(&bomb, base.with_max_input(100)).unwrap_err();
+        assert_eq!(e.kind(), &ErrorKind::LimitExceeded);
+    }
+}

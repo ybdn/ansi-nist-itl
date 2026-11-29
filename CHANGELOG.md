@@ -6,6 +6,12 @@ All notable changes to this crate are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `ParseOptions::with_max_input` and `with_max_elements`: optional limits on the input size and on the
+  number of fields, subfields and items, with a dedicated `ErrorKind::LimitExceeded` (never recovered,
+  even in tolerant mode). Without them a small crafted file takes 26 to 89 times its size in memory.
+
 ## [1.1.0] - 2026-11-18
 
 This release states conformance against the standard instead of comparing the crate with
