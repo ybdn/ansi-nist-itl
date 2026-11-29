@@ -216,3 +216,27 @@ fn limits_refuse_a_bomb() {
         assert_eq!(e.kind(), &ErrorKind::LimitExceeded);
     }
 }
+
+/// A limit at the exact size of a valid message changes nothing; one below
+/// refuses it. Items (US) count like subfields (RS).
+#[test]
+fn limits_are_exact_and_count_items() {
+    use ansi_nist_itl::ErrorKind;
+    let bytes = Message::new().to_bytes().unwrap();
+    let plain = Message::parse(&bytes).unwrap();
+    for base in [ParseOptions::strict(), ParseOptions::tolerant()] {
+        let ok = base.with_max_input(bytes.len());
+        assert_eq!(Message::parse_with(&bytes, ok).unwrap().message, plain);
+        let n = (0..).find(|&n| Message::parse_with(&bytes, base.with_max_elements(n)).is_ok());
+        let n = n.unwrap();
+        assert!(n > 0);
+        let e = Message::parse_with(&bytes, base.with_max_elements(n - 1)).unwrap_err();
+        assert_eq!(e.kind(), &ErrorKind::LimitExceeded);
+
+        let mut items = b"1.001:0\x1d1.002:".to_vec();
+        items.extend(std::iter::repeat_n(0x1f, 10_000));
+        items.push(0x1c);
+        let e = Message::parse_with(&items, base.with_max_elements(1_000)).unwrap_err();
+        assert_eq!(e.kind(), &ErrorKind::LimitExceeded);
+    }
+}
