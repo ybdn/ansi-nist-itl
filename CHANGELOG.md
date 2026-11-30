@@ -12,6 +12,28 @@ All notable changes to this crate are documented here. The format follows
   number of fields, subfields and items, with a dedicated `ErrorKind::LimitExceeded` (never recovered,
   even in tolerant mode). Without them a small crafted file takes 26 to 89 times its size in memory.
 
+### Changed
+
+- `SubField::set_kind` returns `Result<()>`: it refuses a kind that would hide the content held
+  (items without `I`, a scalar without `S`). It used to accept it, and `value()` and serde then
+  lost the items that `to_bytes` still wrote. This is a breaking change of the signature.
+- INT-I 5.03: a record type outside Table 9 is an error (`"IRQ holds no record of type 17"`), and
+  fields 1.002, 1.005, 1.007, 1.008, 1.009, 1.011 and 1.012 are mandatory. Both used to pass.
+- `encoding::encode` in UTF-16 and UTF-32 writes a big-endian byte order mark before a text that
+  starts with U+FEFF or U+FFFE, so `decode` gives the text back.
+
+### Fixed
+
+- `with_max_elements` counts records and the unlabelled fields of tolerant mode: binary records
+  and runs of GS no longer get past the limit.
+- A binary record of length 0 stops the reading (an error, or a fatal diagnostic in tolerant mode)
+  instead of being read again until the CNT runs out. A length of 1 to 4 now reads the same in
+  strict and tolerant mode.
+- The lexer no longer collects all the subfields and items of a field before counting them.
+- A tag format whose record part has more than 4300 digits, or overflows, is refused when the field
+  is built, as the reading would refuse it.
+- Deserialization refuses an integer of more than 4300 digits, as `int()` and the API do.
+
 ## [1.1.0] - 2026-11-18
 
 This release states conformance against the standard instead of comparing the crate with

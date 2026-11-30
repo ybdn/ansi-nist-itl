@@ -113,11 +113,6 @@ fn field_position(record_type: u32, tag: &PyInt) -> Position {
     }
 }
 
-/// `tag` as a key of the alias table, if it fits.
-fn table_tag(tag: &PyInt) -> Option<u32> {
-    tag.to_i64().and_then(|t| u32::try_from(t).ok())
-}
-
 /// Number of a `_N` attribute name: `int(name[1:])`.
 fn underscore_tag(name: &str) -> Option<PyInt> {
     name.strip_prefix('_').and_then(|n| py_int(n).ok())
@@ -432,7 +427,7 @@ impl AsciiRecord {
     fn checked_field(&self, mut field: AnyField) -> Result<AnyField> {
         if field.alias().is_empty() {
             let table = self.alias_table()?;
-            if let Some(alias) = table_tag(field.tag()).and_then(|t| alias::alias_of(table, t)) {
+            if let Some(alias) = field.tag().to_u32().and_then(|t| alias::alias_of(table, t)) {
                 field.set_alias(alias);
             }
         }
@@ -697,7 +692,7 @@ impl AsciiRecord {
         if let Some(field) = self.fields_mut().iter_mut().find(|f| f.tag() == &tag) {
             return value.assign_to(field);
         }
-        if table_tag(&tag).and_then(|t| alias::alias_of(table, t)) == Some(alias::DATA) {
+        if tag.to_u32().and_then(|t| alias::alias_of(table, t)) == Some(alias::DATA) {
             let bytes = value.bytes(record_type, &tag)?;
             self.add_field(BinaryField::new(record_type, tag, bytes)?)?;
         } else {

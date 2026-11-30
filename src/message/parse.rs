@@ -253,10 +253,6 @@ fn find(haystack: &[u8], needle: &[u8], start: usize) -> Option<usize> {
     None
 }
 
-fn to_u32(n: &PyInt) -> Option<u32> {
-    n.to_i64().and_then(|n| u32::try_from(n).ok())
-}
-
 fn to_usize(n: &PyInt) -> Option<usize> {
     n.to_i64().and_then(|n| usize::try_from(n).ok())
 }
@@ -395,7 +391,7 @@ impl RecordVisitor for TextParser<'_> {
                 .recover(DiagnosticCode::BadField, Severity::Error, e);
         };
         let tag_number = py_int(tag);
-        if py_int(record).ok().as_ref().and_then(to_u32) != Some(record_type) {
+        if py_int(record).ok().as_ref().and_then(PyInt::to_u32) != Some(record_type) {
             // `int(record)` may fail on more than 4 300 digits: a record
             // number that cannot be the one of the record.
             let e = match py_int(record) {
@@ -645,7 +641,7 @@ impl Parser {
 
     /// `_factory(t, autocreate, True)`.
     fn factory(&mut self, record_type: &PyInt, autocreate: bool) -> Result<Record> {
-        let t = to_u32(record_type);
+        let t = record_type.to_u32();
         if let Some(t @ (3 | 5 | 6)) = t {
             self.warnings.push(Warning::Deprecated { record_type: t });
         }
@@ -673,24 +669,24 @@ impl Parser {
         let length = match py_int(&digits_text(len_digits)) {
             Ok(length) => Some(length),
             Err(e) => {
-                let e = at(e.into(), to_u32(&record));
+                let e = at(e.into(), record.to_u32());
                 self.notes
                     .recover(DiagnosticCode::InvalidNumber, Severity::Warning, e)?;
                 None
             }
         };
         self.last_tagged = Some(record.clone());
-        let table = to_u32(&record).and_then(alias::table);
+        let table = record.to_u32().and_then(alias::table);
         if table.is_none() {
             let e = at(Error::unknown_record_type(record.clone()), None);
-            let severity = match to_u32(&record) {
+            let severity = match record.to_u32() {
                 Some(_) => Severity::Warning,
                 None => Severity::Fatal,
             };
             self.notes
                 .recover(DiagnosticCode::UnknownRecordType, severity, e)?;
         }
-        let Some(record_type) = to_u32(&record) else {
+        let Some(record_type) = record.to_u32() else {
             return Ok(self.stop(offset));
         };
         let at = |e: Error| locate(e, Some(index), Some(record_type), Some(offset));
@@ -1010,13 +1006,13 @@ impl Parser {
             length = len - offset;
             truncated = true;
         }
-        let at = |e: Error| locate(e, Some(index), to_u32(&record_type), Some(offset));
+        let at = |e: Error| locate(e, Some(index), record_type.to_u32(), Some(offset));
         let value = self
             .buffer
             .slice(offset + 5..offset + length)
             .unwrap_or_default();
         let record = if self.notes.tolerant {
-            match to_u32(&record_type) {
+            match record_type.to_u32() {
                 Some(3..=8) => self.factory(&record_type, true).map_err(at)?,
                 Some(t) if t != 1 => {
                     let e = at(Error::bad_attribute_set("value", t));

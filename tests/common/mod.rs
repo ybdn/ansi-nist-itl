@@ -44,7 +44,7 @@ pub fn assert_linear<T>(what: &str, n: usize, build: impl Fn(usize) -> T, run: i
     let mut ratio = f64::MAX;
     for _ in 0..3 {
         ratio = ratio.min(cpu_time(|| run(&large)) / t_small);
-        if ratio < 64.0 || ratio > 128.0 {
+        if !(64.0..=128.0).contains(&ratio) {
             break;
         }
     }
