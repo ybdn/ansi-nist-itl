@@ -178,7 +178,7 @@ as changes (doc of `to_bytes_exact`), so `to_bytes` followed by
 ### Tolerant mode and diagnostics
 
 `ParseOptions::tolerant()` (the default is `strict()`) makes `parse_with`
-always succeed. `Notes::recover` (`parse.rs`) turns each error that strict mode
+succeed, unless a limit of the options is exceeded. `Notes::recover` (`parse.rs`) turns each error that strict mode
 would raise into a `Diagnostic { code: DiagnosticCode, severity: Severity,
 position, .. }` and applies a documented recovery, listed on the variants of
 `DiagnosticCode` in `src/error.rs` (for instance `Truncated`, `LenMismatch`,
@@ -355,7 +355,7 @@ It is excluded from the published package (`exclude` in `Cargo.toml`).
 |--------|----------|
 | `parse` | `Message::parse` and the operations on its result never panic. |
 | `exact` | `to_bytes_exact` returns every buffer `parse` accepts. |
-| `parse_tolerant` | Tolerant mode always succeeds; equals strict mode when strict accepts; exact rewrite gives the buffer back. |
+| `parse_tolerant` | Tolerant mode succeeds unless a limit of the options is exceeded; equals strict mode when strict accepts; exact rewrite gives the buffer back. |
 | `encoding` | `decode` and `encode` never panic; UTF-16 and UTF-32 output decodes back. |
 | `serde` | A message deserialized from any JSON, then written, summarized and validated, never panics. |
 

@@ -174,26 +174,24 @@ pub(crate) fn lex<V: Lexed + ?Sized>(buffer: &[u8], base: usize, visitor: &mut V
 fn lex_field<V: RecordVisitor + ?Sized>(field: &[u8], label: usize, visitor: &mut V) -> Result<()> {
     let (tag, content) = field.split_at(label);
     let tag = decode_latin1(tag);
-    let subfields: Vec<&[u8]> = content.split(|&b| b == RS).collect();
-    let mut last_items = 0;
-    for subfield in &subfields {
-        let items: Vec<&[u8]> = subfield.split(|&b| b == US).collect();
-        last_items = items.len();
-        match items[..] {
-            [item] if subfields.len() == 1 => {
-                visitor.push_field(&tag, Some(item))?;
+    let single = !content.contains(&RS);
+    let mut last_single = true;
+    for subfield in content.split(|&b| b == RS) {
+        last_single = !subfield.contains(&US);
+        if last_single {
+            if single {
+                visitor.push_field(&tag, Some(subfield))?;
                 break;
             }
-            [item] => visitor.push_subfield(Some(item))?,
-            _ => {
-                for item in items {
-                    visitor.push_value(item)?;
-                }
-                visitor.push_subfield(None)?;
+            visitor.push_subfield(Some(subfield))?;
+        } else {
+            for item in subfield.split(|&b| b == US) {
+                visitor.push_value(item)?;
             }
+            visitor.push_subfield(None)?;
         }
     }
-    if subfields.len() != 1 || last_items != 1 {
+    if !single || !last_single {
         visitor.push_field(&tag, None)?;
     }
     Ok(())

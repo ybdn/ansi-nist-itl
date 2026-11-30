@@ -372,3 +372,49 @@ fn diagnostics_display() {
         "Error (MissingType1): object of type 'NoneType' has no len()"
     );
 }
+
+/// Records count as elements, binary ones too, and a binary length of 0
+/// cannot loop: it is refused in both modes.
+#[test]
+fn binary_records_are_counted_and_zero_length_stops() {
+    use ansi_nist_itl::ErrorKind;
+    let cnt = [b"1\x1f2".to_vec(), b"\x1e4\x1f0".repeat(40)].concat();
+    let mut zero = t1_cnt(&cnt);
+    zero.extend([0, 0, 0, 0, 1]);
+    let mut many = t1_cnt(&cnt);
+    for _ in 0..40 {
+        many.extend([0, 0, 0, 5, 1]);
+    }
+    // 174 elements: 133 in the Type-1, then one per record.
+    assert!(Message::parse_with(&many, ParseOptions::strict().with_max_elements(174)).is_ok());
+    for base in [ParseOptions::strict(), ParseOptions::tolerant()] {
+        let e = Message::parse_with(&many, base.with_max_elements(173)).unwrap_err();
+        assert_eq!(e.kind(), &ErrorKind::LimitExceeded);
+    }
+    assert!(Message::parse(&zero).is_err());
+    let parsed = tolerant(&zero);
+    assert!(codes(&parsed).contains(&(UnknownBinaryRecord, Severity::Fatal)));
+}
+
+/// A bad field counts as an element in tolerant mode.
+#[test]
+fn bad_fields_are_counted() {
+    use ansi_nist_itl::ErrorKind;
+    let bytes = t1_cnt(b"1\x1f1");
+    let mut bad = bytes[..bytes.len() - 1].to_vec();
+    bad.extend(std::iter::repeat_n(0x1d, 1000));
+    bad.push(0x1c);
+    let e = Message::parse_with(&bad, ParseOptions::tolerant().with_max_elements(100));
+    assert_eq!(e.unwrap_err().kind(), &ErrorKind::LimitExceeded);
+}
+
+/// A binary record of 1 to 4 bytes reads the same in both modes.
+#[test]
+fn short_binary_length_is_the_same_in_both_modes() {
+    let mut bytes = t1_cnt(b"1\x1f2\x1e4\x1f0\x1e4\x1f0");
+    bytes.extend([0, 0, 0, 4, 0, 0, 0, 5, 0]);
+    let strict = Message::parse(&bytes).unwrap();
+    let parsed = tolerant(&bytes);
+    assert_eq!(parsed.message, strict);
+    assert!(parsed.diagnostics.is_empty());
+}

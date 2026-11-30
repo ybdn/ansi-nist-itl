@@ -64,8 +64,9 @@ impl ParseOptions {
     }
 
     /// Stops with [`ErrorKind::LimitExceeded`](crate::ErrorKind::LimitExceeded),
-    /// in both modes, once the tagged records hold more than `n` fields,
-    /// subfields and items together. No limit by default.
+    /// in both modes, once the message holds more than `n` records, fields,
+    /// subfields and items together (a bad field counts too). No limit by
+    /// default.
     ///
     /// ```
     /// use ansi_nist_itl::{ErrorKind, Message, ParseOptions};
@@ -82,7 +83,7 @@ impl ParseOptions {
         self
     }
 
-    /// Reads as much as possible (LIB-13): the parsing always succeeds, and
+    /// Reads as much as possible (LIB-13): the parsing succeeds, unless a limit of the options is exceeded, and
     /// each error the strict mode would raise becomes a [`Diagnostic`] with a
     /// recovery (LIB-13). The quirks E3 to E5,
     /// are reported too.
@@ -198,7 +199,7 @@ impl Message {
     }
 
     /// [`Message::parse`] with options: strict (the default) or tolerant,
-    /// which always succeeds.
+    /// which succeeds unless a limit of the options is exceeded.
     ///
     /// ```
     /// use ansi_nist_itl::{DiagnosticCode, Message, ParseOptions};
@@ -371,6 +372,7 @@ impl Lexed for TextParser<'_> {
             Some(self.record.record_type()),
             None,
         );
+        self.notes.count()?;
         self.notes
             .recover(DiagnosticCode::BadField, Severity::Error, error)
     }
@@ -610,6 +612,7 @@ impl Parser {
         let len = self.buffer.len();
         let mut offset = 0usize;
         while offset + 4 < len {
+            self.notes.count()?;
             let step = match match_tag_len(self.buffer.get(offset..).unwrap_or_default()) {
                 Some((record, value)) => {
                     let (record, value) = (record.to_vec(), value.to_vec());
@@ -985,7 +988,7 @@ impl Parser {
                 return Ok(self.stop(offset));
             }
         };
-        if self.notes.tolerant && length < 5 {
+        if length == 0 {
             self.notes.recover(
                 DiagnosticCode::UnknownBinaryRecord,
                 Severity::Fatal,
