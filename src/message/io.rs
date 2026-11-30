@@ -14,6 +14,11 @@ impl Message {
     /// does. An I/O error gives an error of kind
     /// [`ErrorKind::Io`](crate::ErrorKind::Io).
     ///
+    /// The whole input is buffered, whatever its size. For untrusted input,
+    /// bound it with [`Read::take`] (a longer input is then cut, not
+    /// refused), or read it yourself and use
+    /// [`Message::parse_with`] with [`ParseOptions::with_max_input`](crate::ParseOptions::with_max_input).
+    ///
     /// ```
     /// use ansi_nist_itl::Message;
     ///
@@ -30,7 +35,8 @@ impl Message {
 
     /// Reads the file at `path`, then parses it as [`Message::parse_shared`]
     /// does. An I/O error gives an error of kind
-    /// [`ErrorKind::Io`](crate::ErrorKind::Io).
+    /// [`ErrorKind::Io`](crate::ErrorKind::Io). The whole file is read
+    /// whatever its size: for untrusted files, check the size first.
     ///
     /// ```
     /// use ansi_nist_itl::{ErrorKind, Message};
