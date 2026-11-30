@@ -46,7 +46,7 @@ read, inspect, convert, write or check these files from Rust.
 
 ```toml
 [dependencies]
-ansi-nist-itl = { version = "1", features = ["validation"] }
+ansi-nist-itl = { version = "2", features = ["validation"] }
 ```
 
 Read a transaction and list its images:

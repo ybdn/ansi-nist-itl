@@ -6,6 +6,9 @@ All notable changes to this crate are documented here. The format follows
 
 ## [Unreleased]
 
+The next release is 2.0.0: `SubField::set_kind` now returns a `Result` (see "Changed"). Code
+that ignores its result gets an `unused_must_use` warning; add `?` to propagate the refusal.
+
 ### Added
 
 - `ParseOptions::with_max_input` and `with_max_elements`: optional limits on the input size and on the
