@@ -148,6 +148,10 @@ pub enum ErrorKind {
     /// of a record type with one: the reading would take it for the start of
     /// the data; no Python equivalent.
     DataLabel,
+    /// A limit of [`ParseOptions`](crate::ParseOptions) is exceeded (input
+    /// size or number of elements); never recovered, even in tolerant mode;
+    /// no Python equivalent.
+    LimitExceeded,
 }
 
 /// Where an error occurred (LIB-11). Never part of [`Display`](fmt::Display).
@@ -361,6 +365,14 @@ impl Error {
         Error::nist(
             NistError::NistTooShort,
             format!("NIST buffer too short (missing bytes) when parsing record {record_type}"),
+        )
+    }
+
+    /// A limit of `ParseOptions` is exceeded.
+    pub(crate) fn limit_exceeded(what: &str, limit: usize) -> Self {
+        Error::new(
+            ErrorKind::LimitExceeded,
+            format!("Parsing limit exceeded: more than {limit} {what}"),
         )
     }
 
