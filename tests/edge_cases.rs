@@ -1190,3 +1190,31 @@ fn c118_text_tag_after_fs() {
         "invalid literal for int() with base 10: '\\x1c3'"
     );
 }
+
+#[test]
+fn tag_format_is_refused_if_the_record_part_does_not_read_back() {
+    // The parser reads the record number with `int()`, 4300-digit limit.
+    let format = format!("{}%d.%03d:", "0".repeat(4400));
+    let e = Field::with(2, 3, "x", ansi_nist_itl::Kind::FSI, &format, "").unwrap_err();
+    assert_eq!(e.kind(), &ErrorKind::BadFormat);
+    // Zero padding within the limit still reads back.
+    assert!(Field::with(2, 3, "x", ansi_nist_itl::Kind::FSI, "000%d.%03d:", "").is_ok());
+}
+
+#[test]
+fn changing_the_kind_never_leaves_content_the_kind_forbids() {
+    let mut f = Field::new(2, 3, vec![vec!["a", "b"]]).unwrap();
+    let sf = f.subfield_mut(0).unwrap();
+    let e = sf.set_kind("S").unwrap_err();
+    assert_eq!(e.nist_error(), Some(NistError::BadSubfieldValue));
+    // Unchanged: the items are still visible and written.
+    assert_eq!(sf.value(), SubValue::from(vec!["a", "b"]));
+    assert_eq!(f.to_bytes().unwrap(), b"2.003:a\x1fb");
+
+    // A true scalar cannot go to a kind without `S`.
+    let mut sf = SubField::new("x", "S").unwrap();
+    assert!(sf.set_kind("I").is_err());
+    sf.set_kind("SI").unwrap();
+    sf.add_values(["y"]).unwrap();
+    assert_eq!(sf.kind(), ansi_nist_itl::Kind::SI);
+}

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::bytes::Bytes;
 use crate::field::{AnyField, BinaryField, DEFAULT_FORMAT, Field};
 use crate::message::Message;
+use crate::py::{IntError, MAX_STR_DIGITS};
 use crate::record::{AsciiRecord, BinaryRecord, FieldIndex, Record};
 use crate::subfield::SubField;
 use crate::value::{Item, Kind, ListElem, MAX_ITEM_DEPTH, PyInt, Scalar, SubValue, Value};
@@ -183,6 +184,11 @@ fn visit_int_map<'de, A: MapAccess<'de>>(mut map: A) -> Result<PyInt, A::Error> 
         return Err(de::Error::custom(
             "an integer object has only the key `int`",
         ));
+    }
+    let digits = text.strip_prefix('-').unwrap_or(&text).len();
+    if digits > MAX_STR_DIGITS {
+        // Same limit as `int()`: the file would not read back.
+        return Err(de::Error::custom(IntError::DigitsLimit(digits)));
     }
     parse_int(&text)
         .ok_or_else(|| de::Error::invalid_value(de::Unexpected::Str(&text), &"decimal digits"))

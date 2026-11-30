@@ -11,7 +11,7 @@ use std::fmt;
 use std::mem::{align_of, size_of};
 
 use crate::error::{Error, ErrorKind, Result};
-use crate::py::{encode_ascii, float_repr, repr_bytes};
+use crate::py::{encode_ascii, float_repr, is_c_space, repr_bytes};
 
 /// Value packed into, or unpacked from, a `struct` format.
 ///
@@ -183,11 +183,6 @@ fn size_too_long() -> Error {
     struct_error("total struct size too long")
 }
 
-/// `str.isspace()` on an ASCII byte, as CPython's `Py_ISSPACE`.
-fn is_space(c: u8) -> bool {
-    matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0B | 0x0C)
-}
-
 fn compile(format: &str) -> Result<Layout> {
     let bytes = encode_ascii(format).map_err(Error::from)?;
     if bytes.contains(&0) {
@@ -204,7 +199,7 @@ fn compile(format: &str) -> Result<Layout> {
     let (mut size, mut values) = (0usize, 0usize);
     while let Some((&c, tail)) = rest.split_first() {
         rest = tail;
-        if is_space(c) {
+        if is_c_space(c) {
             continue;
         }
         let (count, code) = if c.is_ascii_digit() {

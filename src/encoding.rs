@@ -37,7 +37,7 @@
 use crate::error::{Error, ErrorKind, Result};
 use crate::field::{AnyField, no_separator};
 use crate::message::Message;
-use crate::py::py_int;
+use crate::py::{encode_latin1, py_int};
 use crate::record::AsciiRecord;
 use crate::value::{Item, ListElem, Scalar, Value};
 
@@ -155,15 +155,12 @@ fn refuse_switch(text: &str) -> Result<()> {
 
 /// The bytes of a Latin-1 view; a character beyond `U+00FF` cannot be one.
 fn latin1_bytes(text: &str) -> Result<Vec<u8>> {
-    text.chars()
-        .map(|c| u8::try_from(u32::from(c)).ok())
-        .collect::<Option<Vec<u8>>>()
-        .ok_or_else(|| {
-            Error::new(
-                ErrorKind::Decoding,
-                "the text holds a character beyond U+00FF: it is not a Latin-1 view of bytes",
-            )
-        })
+    encode_latin1(text).map_err(|_| {
+        Error::new(
+            ErrorKind::Decoding,
+            "the text holds a character beyond U+00FF: it is not a Latin-1 view of bytes",
+        )
+    })
 }
 
 /// Turns the Latin-1 view of a text, as the crate reads it, into the text
@@ -288,7 +285,8 @@ fn decode_utf32(bytes: &[u8]) -> Result<String> {
 /// Turns a text into the Latin-1 view of its bytes in `encoding`, ready to
 /// be set in a field and written as the crate writes text.
 ///
-/// UTF-16 and UTF-32 are written big-endian without a byte order mark.
+/// UTF-16 and UTF-32 are written big-endian, with a byte order mark only if
+/// the text starts with U+FEFF or U+FFFE (which [`decode`] would take for one).
 ///
 /// Fails with [`ErrorKind::Encoding`] for a character the encoding cannot
 /// hold, or whose bytes include `0x1C` to `0x1F`, the separators of the file
@@ -323,13 +321,22 @@ pub fn encode(text: &str, encoding: CharacterEncoding) -> Result<String> {
             return Ok(text.bytes().map(char::from).collect());
         }
         CharacterEncoding::Utf16 => {
-            return separator_free(text.encode_utf16().flat_map(u16::to_be_bytes), encoding);
+            let bom: &[u8] = if text.starts_with(['\u{FEFF}', '\u{FFFE}']) {
+                &[0xFE, 0xFF]
+            } else {
+                &[]
+            };
+            let units = text.encode_utf16().flat_map(u16::to_be_bytes);
+            return separator_free(bom.iter().copied().chain(units), encoding);
         }
         CharacterEncoding::Utf32 => {
-            return separator_free(
-                text.chars().flat_map(|c| u32::from(c).to_be_bytes()),
-                encoding,
-            );
+            let bom: &[u8] = if text.starts_with(['\u{FEFF}', '\u{FFFE}']) {
+                &[0, 0, 0xFE, 0xFF]
+            } else {
+                &[]
+            };
+            let quads = text.chars().flat_map(|c| u32::from(c).to_be_bytes());
+            return separator_free(bom.iter().copied().chain(quads), encoding);
         }
         other @ CharacterEncoding::UserDefined(_) => return Err(other.unsupported()),
     };

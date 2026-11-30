@@ -361,3 +361,14 @@ fn deserializing_a_record_is_linear() {
         serde_json::from_str::<AsciiRecord>(text).unwrap();
     });
 }
+
+#[test]
+fn integer_digit_limit_is_the_one_of_int() {
+    let ok = "9".repeat(4300);
+    assert!(serde_json::from_value::<PyInt>(json!({ "int": ok })).is_ok());
+    let e = serde_json::from_value::<PyInt>(json!({ "int": "9".repeat(4301) })).unwrap_err();
+    assert!(
+        e.to_string().contains("Exceeds the limit (4300 digits)"),
+        "{e}"
+    );
+}

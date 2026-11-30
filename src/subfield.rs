@@ -198,22 +198,31 @@ impl SubField {
         self.kind
     }
 
-    /// Changes the kind, without checking the current content.
+    /// Changes the kind.
     ///
-    /// Without `I`, existing items are hidden from [`SubField::value`] but
-    /// still written by [`SubField::to_bytes`].
+    /// Fails with `BAD_SUBFIELD_VALUE`, leaving the kind unchanged, if the
+    /// new kind has no `I` and there are items, or has no `S` and the value
+    /// is true: the content would no longer fit its kind.
     ///
     /// ```
-    /// use ansi_nist_itl::{SubField, SubValue};
+    /// use ansi_nist_itl::SubField;
     ///
     /// let mut sf = SubField::new(vec!["a"], "SI")?;
-    /// sf.set_kind("S");
-    /// assert_eq!(sf.value(), SubValue::from(""));
-    /// assert_eq!(sf.to_bytes()?, b"a");
+    /// assert!(sf.set_kind("S").is_err());
+    /// sf.set_value("")?;
+    /// sf.set_kind("S")?;
     /// # Ok::<(), ansi_nist_itl::Error>(())
     /// ```
-    pub fn set_kind(&mut self, kind: impl Into<Kind>) {
-        self.kind = kind.into();
+    pub fn set_kind(&mut self, kind: impl Into<Kind>) -> Result<()> {
+        let kind = kind.into();
+        if !kind.items() && !self.values.is_empty() {
+            return Err(Error::subfield_cannot_have_items());
+        }
+        if !kind.subfields() && self.value.is_truthy() {
+            return Err(Error::subfield_cannot_have_value());
+        }
+        self.kind = kind;
+        Ok(())
     }
 
     /// Bytes of the subfield (`NIST`).

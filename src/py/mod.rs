@@ -15,7 +15,7 @@ mod unicode_tables;
 
 pub(crate) use encode::{EncodeError, decode_latin1, encode_ascii, encode_latin1};
 pub(crate) use format::{BadFormat, PrintfTemplate, pad_int, pad_str, thousands};
-pub(crate) use int::{IntError, py_int};
+pub(crate) use int::{IntError, MAX_STR_DIGITS, is_c_space, py_int};
 pub(crate) use repr::{float_repr, repr_bytes, repr_str};
 
 /// `str(bool)`.

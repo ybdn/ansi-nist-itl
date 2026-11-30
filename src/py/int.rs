@@ -82,7 +82,7 @@ enum Scan {
 }
 
 /// `Py_ISSPACE`: ASCII white space only.
-fn is_c_space(b: u8) -> bool {
+pub(crate) fn is_c_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r')
 }
 

@@ -126,7 +126,7 @@ fn readable_label(label: &str, record: u32, tag: &PyInt) -> bool {
     let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     number(r)
         && number(t)
-        && r.trim_start_matches('0').parse::<u64>().unwrap_or(0) == u64::from(record)
+        && py_int(r).ok().and_then(|n| n.to_i64()) == Some(i64::from(record))
         && py_int(t).ok().as_ref() == Some(tag)
 }
 
@@ -360,7 +360,7 @@ impl Field {
                 }
                 _ => {}
             }
-            sf.set_kind(self.kind);
+            sf.set_kind(self.kind)?;
             self.subfields.push(sf);
         }
         Ok(())

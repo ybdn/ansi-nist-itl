@@ -274,3 +274,16 @@ proptest! {
         prop_assert_eq!(utf8.is_ok(), std::str::from_utf8(&bytes).is_ok() && !bytes.contains(&2));
     }
 }
+
+#[test]
+fn utf16_utf32_text_starting_like_a_bom_round_trips() {
+    for text in ["\u{FEFF}abc", "\u{FFFE}\u{0100}", "abc"] {
+        for enc in [CharacterEncoding::Utf16, CharacterEncoding::Utf32] {
+            assert_eq!(decode(&encode(text, enc).unwrap(), enc).unwrap(), text);
+        }
+    }
+    assert_eq!(
+        encode("\u{FEFF}", CharacterEncoding::Utf16).unwrap(),
+        "\u{fe}\u{ff}\u{fe}\u{ff}"
+    );
+}
