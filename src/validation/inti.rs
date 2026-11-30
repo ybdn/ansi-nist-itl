@@ -6,8 +6,7 @@
 //! its section. The formats of the Type-2 fields are described in prose
 //! (section 7) and are not checked.
 
-use super::{Here, Level, Rule, Validator, local_date, subfields};
-use crate::field::AnyField;
+use super::{Here, Level, Rule, Validator, first_non_ascii, local_date, resolution, text};
 use crate::message::Message;
 use crate::record::AsciiRecord;
 
@@ -214,14 +213,6 @@ const TOTS: [Tot; 23] = [
     tot("ERR", "Error Message", [M, M, N, N, N, N, N, N, N, N]),
 ];
 
-/// The scalar text of a Type-1 field.
-fn text(r: &AsciiRecord, tag: u32) -> Option<String> {
-    match r.field(tag)? {
-        AnyField::Text(f) => Some(f.value().to_string()),
-        AnyField::Binary(_) => None,
-    }
-}
-
 pub(super) fn check(v: &mut Validator, msg: &Message) {
     let Some(t1) = msg.type1() else {
         return;
@@ -250,6 +241,16 @@ fn type1(v: &mut Validator, t1: &AsciiRecord) {
     // "The character set used for Type-1 fields shall contain only the
     // 7-bit ANSI code" (6.1).
     v.type1_ascii(0, t1);
+    // Table 8: DAT, DAI, ORI, TCN, NSR and NTR are mandatory, with the version.
+    for tag in [2, 5, 7, 8, 9, 11, 12] {
+        if t1.field(tag).is_none() {
+            v.error(
+                Rule::MissingField,
+                Here::field(0, 1, tag),
+                format!("field 1.{tag:03} is mandatory (6.1)"),
+            );
+        }
+    }
     let mut format = |tag: u32, ok: bool, what: &str, value: &str| {
         if !ok {
             v.error(
@@ -296,20 +297,11 @@ fn type1(v: &mut Validator, t1: &AsciiRecord) {
     }
     for tag in [11, 12] {
         if let Some(res) = text(t1, tag) {
-            let b = res.as_bytes();
-            let ok = b.len() == 5
-                && b.get(2) == Some(&b'.')
-                && [0, 1, 3, 4]
-                    .iter()
-                    .all(|&i| b.get(i).is_some_and(u8::is_ascii_digit));
-            format(tag, ok, "a resolution NN.NN (6.1.11)", &res);
+            format(tag, resolution(&res), "a resolution NN.NN (6.1.11)", &res);
         }
     }
     if let Some(gmt) = text(t1, 14) {
-        let ok = gmt.len() == 15
-            && gmt.ends_with('Z')
-            && gmt.get(..14).is_some_and(|d| local_date(d, 14));
-        format(14, ok, "a GMT YYYYMMDDhhmmssZ (6.1.14)", &gmt);
+        format(14, super::gmt(&gmt), "a GMT YYYYMMDDhhmmssZ (6.1.14)", &gmt);
     }
 }
 
@@ -369,6 +361,16 @@ fn records(v: &mut Validator, msg: &Message, tot: &Tot) {
             _ => {}
         }
     }
+    let mut types: Vec<u32> = msg.records().iter().map(|r| r.record_type()).collect();
+    types.sort_unstable();
+    types.dedup();
+    for t in types.into_iter().filter(|t| !TYPES.contains(t)) {
+        v.error(
+            Rule::RecordCount,
+            here,
+            format!("{} holds no record of type {t}", tot.code),
+        );
+    }
     if tot.note2 {
         one_of.extend([4, 7, 13].map(|t| (t, count(t))));
     }
@@ -420,7 +422,7 @@ fn type2(v: &mut Validator, index: usize, r: &AsciiRecord, first: bool) {
         }
     }
     for field in r.fields() {
-        let Some(tag) = field.tag().to_i64().and_then(|n| u32::try_from(n).ok()) else {
+        let Some(tag) = field.tag().to_u32() else {
             continue;
         };
         let here = Here::field(index, 2, tag);
@@ -434,14 +436,7 @@ fn type2(v: &mut Validator, index: usize, r: &AsciiRecord, first: bool) {
         if !first {
             continue;
         }
-        let AnyField::Text(f) = field else { continue };
-        let texts = subfields(&f.value()).unwrap_or_default();
-        if let Some(c) = texts
-            .iter()
-            .flatten()
-            .flat_map(|t| t.chars())
-            .find(|c| !c.is_ascii())
-        {
+        if let Some(c) = first_non_ascii(field) {
             v.error(
                 Rule::CharacterType,
                 here,

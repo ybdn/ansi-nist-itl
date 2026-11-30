@@ -8,7 +8,7 @@
 //! crate does not check: a finding on it is a warning.
 
 use super::ebts112::{ALLOCATIONS, FIELDS, TOTS};
-use super::{Here, Level, Rule, Validator, subfields};
+use super::{Here, Level, Rule, Validator, resolution, subfields, text};
 use crate::dictionary::{CharType, Condition, Format};
 use crate::field::AnyField;
 use crate::message::Message;
@@ -42,14 +42,6 @@ pub(super) struct Type2Item {
     pub(super) mnemonic: &'static str,
     pub(super) format: Format,
     pub(super) mandatory: bool,
-}
-
-/// The text of a field, as one value.
-fn text(r: &AsciiRecord, tag: u32) -> Option<String> {
-    match r.field(tag)? {
-        AnyField::Text(f) => Some(f.value().to_string()),
-        AnyField::Binary(_) => None,
-    }
 }
 
 pub(super) fn check(v: &mut Validator, msg: &Message) {
@@ -138,11 +130,6 @@ fn type1(v: &mut Validator, t1: &AsciiRecord) {
     }
 }
 
-/// `NN.NN`.
-fn resolution(s: &str) -> bool {
-    matches!(s.as_bytes(), [a, b, b'.', c, d] if [a, b, c, d].iter().all(|x| x.is_ascii_digit()))
-}
-
 /// `EBTS #.#`.
 fn ebts_version(s: &str) -> bool {
     s.strip_prefix("EBTS ").is_some_and(|v| {
@@ -227,7 +214,7 @@ fn type2_fields(v: &mut Validator, index: usize, r: &AsciiRecord, tot: &Tot) {
         }
     };
     for field in r.fields() {
-        let Some(tag) = field.tag().to_i64().and_then(|n| u32::try_from(n).ok()) else {
+        let Some(tag) = field.tag().to_u32() else {
             continue;
         };
         let here = Here::field(index, 2, tag);
@@ -286,7 +273,7 @@ fn type2_fields(v: &mut Validator, index: usize, r: &AsciiRecord, tot: &Tot) {
 fn type2_formats(v: &mut Validator, index: usize, r: &AsciiRecord) {
     for field in r.fields() {
         let AnyField::Text(f) = field else { continue };
-        let Some(tag) = f.tag().to_i64().and_then(|n| u32::try_from(n).ok()) else {
+        let Some(tag) = f.tag().to_u32() else {
             continue;
         };
         let Some(def) = FIELDS.iter().find(|d| d.tag == tag) else {

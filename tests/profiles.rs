@@ -368,3 +368,107 @@ fn inti_type2() {
         )]
     );
 }
+
+#[test]
+fn inti_type1_formats() {
+    let bad = |name: &str, value: &str| {
+        let got = inti(|m| m.type1_mut().unwrap().set(name, value).unwrap());
+        assert_eq!(got.len(), 1, "{name}={value}: {got:?}");
+        assert_eq!((got[0].0, got[0].1), (Rule::Format, Level::Error));
+        got.into_iter().next().unwrap().2
+    };
+    assert_eq!(
+        bad("PRY", "0"),
+        "INT-I 5.03: 1.006: \"0\" is not a priority from 1 to 9 (6.1.6)"
+    );
+    assert_eq!(
+        bad("GMT", "20230920120000"),
+        "INT-I 5.03: 1.014: \"20230920120000\" is not a GMT YYYYMMDDhhmmssZ (6.1.14)"
+    );
+    assert_eq!(
+        bad("NSR", "500"),
+        "INT-I 5.03: 1.011: \"500\" is not a resolution NN.NN (6.1.11)"
+    );
+    assert_eq!(
+        bad("NTR", "1969"),
+        "INT-I 5.03: 1.012: \"1969\" is not a resolution NN.NN (6.1.11)"
+    );
+    assert_eq!(
+        bad("DAT", "20231301"),
+        "INT-I 5.03: 1.005: \"20231301\" is not a date YYYYMMDD (6.1.5)"
+    );
+    assert_eq!(
+        bad("TCR", "ABC"),
+        "INT-I 5.03: 1.010: \"ABC\" is not YYSSSSSSSSA with its check character (6.1.9, Appendix 2)"
+    );
+    // A conformant GMT and priority raise nothing.
+    assert!(
+        inti(|m| {
+            let t1 = m.type1_mut().unwrap();
+            t1.set("PRY", "5").unwrap();
+            t1.set("GMT", "20230920120000Z").unwrap();
+        })
+        .is_empty()
+    );
+}
+
+#[test]
+fn inti_type1_mandatory() {
+    let got = inti(|m| {
+        let t1 = m.type1_mut().unwrap();
+        for tag in [7, 8] {
+            t1.remove_field(tag).unwrap();
+        }
+    });
+    assert_eq!(
+        got,
+        [7, 8].map(|tag| (
+            Rule::MissingField,
+            Level::Error,
+            format!("INT-I 5.03: 1.00{tag}: field 1.00{tag} is mandatory (6.1)")
+        ))
+    );
+    for tag in [2, 5, 9, 11, 12] {
+        let got = inti(|m| {
+            m.type1_mut().unwrap().remove_field(tag).unwrap();
+        });
+        assert!(
+            got.iter().any(|f| f.0 == Rule::MissingField),
+            "1.{tag:03}: {got:?}"
+        );
+    }
+}
+
+#[test]
+fn inti_unlisted_record_types() {
+    // IRQ allows Types 1 and 2 only; a Type-17 is not part of INT-I at all.
+    let mut r17 = AsciiRecord::new(17).unwrap();
+    r17.set("IDC", 1).unwrap();
+    assert_eq!(
+        inti(|m| {
+            m.set_tot("IRQ").unwrap();
+            m.remove(2).unwrap();
+            m.push(r17).unwrap();
+        }),
+        [(
+            Rule::RecordCount,
+            Level::Error,
+            "INT-I 5.03: 1.004: IRQ holds no record of type 17".into()
+        )]
+    );
+}
+
+#[test]
+fn inti_usa_needs_a_latent_or_image() {
+    // USA: Table 9 note 2, one of the Types 4, 7 and 13.
+    let usa = inti(|m| {
+        m.set_tot("USA").unwrap();
+        m.remove(2).unwrap();
+    });
+    assert!(
+        usa.iter().any(|f| f.0 == Rule::RecordCount
+            && f.2
+                .contains("USA requires a record of one of the types 4, 7, 13")),
+        "{usa:?}"
+    );
+}

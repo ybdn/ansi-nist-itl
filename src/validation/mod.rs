@@ -455,7 +455,7 @@ impl Validator {
             self.type1_ascii(index, r);
         }
         for field in r.fields() {
-            let Some(tag) = field.tag().to_i64().and_then(|n| u32::try_from(n).ok()) else {
+            let Some(tag) = field.tag().to_u32() else {
                 self.error(
                     Rule::UndefinedField,
                     here,
@@ -496,19 +496,8 @@ impl Validator {
 
     fn type1_ascii(&mut self, index: usize, r: &AsciiRecord) {
         for field in r.fields() {
-            let AnyField::Text(f) = field else { continue };
-            let texts = subfields(&f.value()).unwrap_or_default();
-            if let Some(c) = texts
-                .iter()
-                .flatten()
-                .flat_map(|t| t.chars())
-                .find(|c| !c.is_ascii())
-            {
-                let tag = field
-                    .tag()
-                    .to_i64()
-                    .and_then(|n| u32::try_from(n).ok())
-                    .unwrap_or(0);
+            if let Some(c) = first_non_ascii(field) {
+                let tag = field.tag().to_u32().unwrap_or(0);
                 self.error(
                     Rule::Type1Ascii,
                     Here::field(index, 1, tag),
@@ -783,11 +772,7 @@ impl Validator {
         let date = match format.char_type {
             CharType::LocalDate => Some(local_date(text, 8)),
             CharType::LocalDateTime => Some(text.len() == 14 && local_date(text, 14)),
-            CharType::Gmt => Some(
-                text.len() == 15
-                    && text.ends_with('Z')
-                    && text.get(..14).is_some_and(|d| local_date(d, 14)),
-            ),
+            CharType::Gmt => Some(gmt(text)),
             _ => None,
         };
         if let Some(ok) = date {
@@ -941,6 +926,37 @@ fn local_date(text: &str, len: usize) -> bool {
         _ => false,
     };
     date && (len == 8 || n(8..10) <= 23 && n(10..12) <= 59 && n(12..14) <= 59)
+}
+
+/// `YYYYMMDDhhmmssZ`.
+pub(super) fn gmt(text: &str) -> bool {
+    text.len() == 15 && text.ends_with('Z') && text.get(..14).is_some_and(|d| local_date(d, 14))
+}
+
+/// `NN.NN`.
+pub(super) fn resolution(s: &str) -> bool {
+    matches!(s.as_bytes(), [a, b, b'.', c, d] if [a, b, c, d].iter().all(|x| x.is_ascii_digit()))
+}
+
+/// The scalar text of a field, as one value.
+pub(super) fn text(r: &AsciiRecord, tag: u32) -> Option<String> {
+    match r.field(tag)? {
+        AnyField::Text(f) => Some(f.value().to_string()),
+        AnyField::Binary(_) => None,
+    }
+}
+
+/// The first character of a text field that is not 7-bit ASCII.
+pub(super) fn first_non_ascii(field: &AnyField) -> Option<char> {
+    let AnyField::Text(f) = field else {
+        return None;
+    };
+    subfields(&f.value())
+        .unwrap_or_default()
+        .iter()
+        .flatten()
+        .flat_map(|t| t.chars())
+        .find(|c| !c.is_ascii())
 }
 
 fn days_in_month(year: u32, month: u32) -> u32 {

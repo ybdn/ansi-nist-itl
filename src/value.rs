@@ -92,6 +92,11 @@ impl PyInt {
             i64::try_from(magnitude).ok()
         }
     }
+
+    /// The value as a `u32`, when it fits.
+    pub(crate) fn to_u32(&self) -> Option<u32> {
+        self.to_i64().and_then(|n| u32::try_from(n).ok())
+    }
 }
 
 impl From<u64> for PyInt {
